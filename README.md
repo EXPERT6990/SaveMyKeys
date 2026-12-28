@@ -51,16 +51,3 @@ Output jars:
 ```bash
 python3 scripts/generate_icon.py
 ```
-
-## Notes on Mod ID
-
-The display name is **SaveMyKeys** and the technical `mod_id` is lowercase **`savemykeys`** to satisfy Fabric, Quilt, and NeoForge loader validation rules.
-
-## Publishing Checklist
-
-1. Create a public GitHub repository and push `main` (`gh repo create SaveMyKeys --public --source=. --push`).
-2. Tag a release (e.g. `v0.1.0`) and attach both `savemykeys-fabric-26.3-0.1.0.jar` and `savemykeys-neoforge-26.3-0.1.0.jar`.
-3. On Modrinth / CurseForge:
-   - Upload `savemykeys-fabric-26.3-0.1.0.jar` tagged for **Fabric + Quilt** (`26.3`, Client-only).
-   - Upload `savemykeys-neoforge-26.3-0.1.0.jar` tagged for **NeoForge** (`26.3`, Client-only).
-   - Upload `common/src/main/resources/assets/savemykeys/icon.png`.
