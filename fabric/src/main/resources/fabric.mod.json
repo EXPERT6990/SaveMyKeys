@@ -13,6 +13,7 @@
     "issues": "${issues_url}"
   },
   "license": "${license}",
+  "icon": "assets/${mod_id}/icon.png",
   "environment": "client",
   "entrypoints": {
     "client": [

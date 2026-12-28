@@ -4,7 +4,9 @@
   "package": "com.theexpert9.savemykeys.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
-    "KeyBindsScreenMixin"
+    "KeyBindsScreenMixin",
+    "KeyboardHandlerMixin",
+    "MinecraftMixin"
   ],
   "injectors": {
     "defaultRequire": 1

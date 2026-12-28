@@ -2,6 +2,7 @@ package com.theexpert9.savemykeys.gui;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.theexpert9.savemykeys.core.KeyConflictAnalyzer;
+import com.theexpert9.savemykeys.core.KeyUsageStats;
 import com.theexpert9.savemykeys.core.KeybindBackupManager;
 import com.theexpert9.savemykeys.core.KeyboardLayout;
 import com.theexpert9.savemykeys.core.SmartAutoResolver;
@@ -18,6 +19,7 @@ import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 
 /**
@@ -41,15 +43,25 @@ public class KeyboardHeatmapScreen extends Screen {
     private static final int CONFLICT_BORDER = 0xFFF26666;
     private static final int SELECTED_BORDER = 0xFFFFFFFF;
     private static final int PROTECTED_BADGE = 0xFF7FB3FF;
+    private static final int NEVER_BG = 0xFF262C36;
+    private static final int NEVER_BORDER = 0xFF434E61;
 
     private static final int ROW_HEIGHT = 22;
+
+    public enum ViewMode {
+        CONFLICTS,
+        STATISTICS
+    }
 
     private final Screen lastScreen;
     private final Options options;
 
+    private ViewMode viewMode = ViewMode.CONFLICTS;
     private KeyboardLayout.Mode layoutMode = KeyboardLayout.Mode.TKL;
     private KeyConflictAnalyzer.Snapshot snapshot;
+    private KeyUsageStats.StatsSnapshot statsSnapshot;
     private List<SmartAutoResolver.RebindSuggestion> pendingSuggestions = List.of();
+    private boolean confirmResetStats = false;
 
     private InputConstants.Key selectedKey = null;
     private InputConstants.Key hoveredKey = null;
@@ -69,8 +81,10 @@ public class KeyboardHeatmapScreen extends Screen {
     private int inspectorWidth;
     private int inspectorHeight;
 
+    private Button viewToggleButton;
     private Button autoResolveButton;
     private Button undoButton;
+    private Button resetStatsButton;
 
     // Clickable hitboxes inside the inspector panel (rebuilt each render)
     private final List<ActionHitbox> inspectorHitboxes = new ArrayList<>();
@@ -90,16 +104,18 @@ public class KeyboardHeatmapScreen extends Screen {
     @Override
     protected void init() {
         super.init();
+        KeyUsageStats.saveIfDirty();
         refreshAnalysis();
         computeGeometry();
 
         int footerY = this.height - 26;
-        int spacing = 6;
-        int totalFooterWidth = Math.min(this.width - 16, 460);
-        int doneW = Math.max(58, totalFooterWidth * 18 / 100);
-        int layoutW = Math.max(66, totalFooterWidth * 18 / 100);
-        int undoW = Math.max(82, totalFooterWidth * 26 / 100);
-        int autoW = totalFooterWidth - doneW - layoutW - undoW - spacing * 3;
+        int spacing = 5;
+        int totalFooterWidth = Math.min(this.width - 14, 500);
+        int doneW = Math.max(50, totalFooterWidth * 13 / 100);
+        int layoutW = Math.max(62, totalFooterWidth * 15 / 100);
+        int viewW = Math.max(58, totalFooterWidth * 15 / 100);
+        int undoW = Math.max(76, totalFooterWidth * 24 / 100);
+        int autoW = totalFooterWidth - doneW - layoutW - viewW - undoW - spacing * 4;
         int startX = (this.width - totalFooterWidth) / 2;
 
         this.addRenderableWidget(Button.builder(
@@ -111,6 +127,23 @@ public class KeyboardHeatmapScreen extends Screen {
                 }
         ).bounds(startX, footerY, layoutW, 20).build());
 
+        this.viewToggleButton = this.addRenderableWidget(Button.builder(
+                viewToggleLabel(),
+                btn -> {
+                    this.viewMode = (this.viewMode == ViewMode.CONFLICTS)
+                            ? ViewMode.STATISTICS
+                            : ViewMode.CONFLICTS;
+                    this.confirmResetStats = false;
+                    this.statusBanner = null;
+                    if (this.viewMode == ViewMode.STATISTICS) {
+                        KeyUsageStats.saveIfDirty();
+                        this.statsSnapshot = KeyUsageStats.snapshot();
+                    }
+                    updateButtonStates();
+                }
+        ).bounds(startX + layoutW + spacing, footerY, viewW, 20).build());
+
+        int middleX = startX + layoutW + spacing + viewW + spacing;
         this.autoResolveButton = this.addRenderableWidget(Button.builder(
                 autoResolveButtonLabel(),
                 btn -> {
@@ -125,7 +158,7 @@ public class KeyboardHeatmapScreen extends Screen {
                         ));
                     }
                 }
-        ).bounds(startX + layoutW + spacing, footerY, autoW, 20).build());
+        ).bounds(middleX, footerY, autoW, 20).build());
 
         this.undoButton = this.addRenderableWidget(Button.builder(
                 undoButtonLabel(),
@@ -140,18 +173,49 @@ public class KeyboardHeatmapScreen extends Screen {
                         this.statusColor = CONFLICT_BORDER;
                     }
                 }
-        ).bounds(startX + layoutW + spacing + autoW + spacing, footerY, undoW, 20).build());
+        ).bounds(middleX + autoW + spacing, footerY, undoW, 20).build());
+
+        this.resetStatsButton = this.addRenderableWidget(Button.builder(
+                resetStatsLabel(),
+                btn -> {
+                    if (!this.confirmResetStats) {
+                        this.confirmResetStats = true;
+                        this.statusBanner = "Click 'Confirm Reset' again to wipe key statistics";
+                        this.statusColor = CONTEXT_BORDER;
+                        updateButtonStates();
+                        return;
+                    }
+                    this.confirmResetStats = false;
+                    KeyUsageStats.reset();
+                    this.statsSnapshot = KeyUsageStats.snapshot();
+                    this.statusBanner = "Key usage statistics cleared";
+                    this.statusColor = FREE_BORDER;
+                    updateButtonStates();
+                }
+        ).bounds(middleX, footerY, autoW + spacing + undoW, 20).build());
 
         this.addRenderableWidget(Button.builder(
                 CommonComponents.GUI_DONE,
                 btn -> onClose()
-        ).bounds(startX + layoutW + spacing + autoW + spacing + undoW + spacing, footerY, doneW, 20).build());
+        ).bounds(middleX + autoW + spacing + undoW + spacing, footerY, doneW, 20).build());
 
         updateButtonStates();
     }
 
     private Component layoutButtonLabel() {
         return Component.literal("Layout: " + this.layoutMode.getShortLabel());
+    }
+
+    private Component viewToggleLabel() {
+        return this.viewMode == ViewMode.CONFLICTS
+                ? Component.translatable("savemykeys.button.statistics")
+                : Component.translatable("savemykeys.button.conflicts");
+    }
+
+    private Component resetStatsLabel() {
+        return this.confirmResetStats
+                ? Component.translatable("savemykeys.button.confirm_reset")
+                : Component.translatable("savemykeys.button.reset_stats");
     }
 
     private Component autoResolveButtonLabel() {
@@ -169,6 +233,7 @@ public class KeyboardHeatmapScreen extends Screen {
 
     public void refreshAnalysis() {
         this.snapshot = KeyConflictAnalyzer.analyze(this.options);
+        this.statsSnapshot = KeyUsageStats.snapshot();
         this.pendingSuggestions = SmartAutoResolver.computeSuggestions(this.options, this.snapshot);
         if (this.selectedKey == null && this.snapshot.conflictKeyCount() > 0) {
             this.snapshot.keyUsageMap().values().stream()
@@ -180,13 +245,24 @@ public class KeyboardHeatmapScreen extends Screen {
     }
 
     private void updateButtonStates() {
+        boolean isStats = this.viewMode == ViewMode.STATISTICS;
+        if (this.viewToggleButton != null) {
+            this.viewToggleButton.setMessage(viewToggleLabel());
+        }
         if (this.autoResolveButton != null) {
-            this.autoResolveButton.active = !this.pendingSuggestions.isEmpty();
+            this.autoResolveButton.visible = !isStats;
+            this.autoResolveButton.active = !isStats && !this.pendingSuggestions.isEmpty();
             this.autoResolveButton.setMessage(autoResolveButtonLabel());
         }
         if (this.undoButton != null) {
-            this.undoButton.active = KeybindBackupManager.canUndoOrRestore();
+            this.undoButton.visible = !isStats;
+            this.undoButton.active = !isStats && KeybindBackupManager.canUndoOrRestore();
             this.undoButton.setMessage(undoButtonLabel());
+        }
+        if (this.resetStatsButton != null) {
+            this.resetStatsButton.visible = isStats;
+            this.resetStatsButton.active = isStats && this.statsSnapshot != null && this.statsSnapshot.totalPresses() > 0L;
+            this.resetStatsButton.setMessage(resetStatsLabel());
         }
     }
 
@@ -218,7 +294,10 @@ public class KeyboardHeatmapScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         // Header
-        graphics.centeredText(this.font, this.title, this.width / 2, 7, COLOR_TEXT);
+        Component screenHeading = (this.viewMode == ViewMode.STATISTICS)
+                ? Component.translatable("savemykeys.screen.stats.title")
+                : this.title;
+        graphics.centeredText(this.font, screenHeading, this.width / 2, 7, COLOR_TEXT);
         drawSummaryRow(graphics, 19);
 
         // Keyboard container panel
@@ -227,6 +306,7 @@ public class KeyboardHeatmapScreen extends Screen {
 
         KeyboardLayout.LayoutData layout = KeyboardLayout.get(this.layoutMode);
         this.hoveredKey = null;
+        boolean statsMode = this.viewMode == ViewMode.STATISTICS;
 
         for (KeyboardLayout.KeyCap cap : layout.keys()) {
             int kx = this.boardX + Math.round(cap.x() * this.unitSize) + 1;
@@ -234,15 +314,24 @@ public class KeyboardHeatmapScreen extends Screen {
             int kw = Math.max(8, Math.round(cap.width() * this.unitSize) - 2);
             int kh = Math.max(8, Math.round(cap.height() * this.unitSize) - 2);
 
-            KeyConflictAnalyzer.KeyInfo info = this.snapshot.getInfo(cap.key());
             boolean isHovered = mouseX >= kx && mouseX < kx + kw && mouseY >= ky && mouseY < ky + kh;
             boolean isSelected = cap.key().equals(this.selectedKey);
             if (isHovered) {
                 this.hoveredKey = cap.key();
             }
 
-            int bg = statusBg(info.status());
-            int border = isSelected ? SELECTED_BORDER : statusBorder(info.status());
+            int bg;
+            int border;
+            if (statsMode) {
+                KeyUsageStats.FrequencyTier tier = this.statsSnapshot.getTier(cap.key());
+                bg = tierBg(tier);
+                border = isSelected ? SELECTED_BORDER : tierBorder(tier);
+            } else {
+                KeyConflictAnalyzer.KeyInfo info = this.snapshot.getInfo(cap.key());
+                bg = statusBg(info.status());
+                border = isSelected ? SELECTED_BORDER : statusBorder(info.status());
+            }
+
             if (isHovered && !isSelected) {
                 bg = brighten(bg, 22);
                 border = brighten(border, 25);
@@ -255,18 +344,37 @@ public class KeyboardHeatmapScreen extends Screen {
             if (this.font.width(label) > kw - 2) {
                 label = this.font.plainSubstrByWidth(label, Math.max(4, kw - 2));
             }
-            int textY = ky + (kh - this.font.lineHeight) / 2 + 1;
-            graphics.centeredText(this.font, label, kx + kw / 2, textY, COLOR_TEXT);
 
-            // Count badge for multi-bound keys
-            if (info.bindings().size() > 1 && kw >= 16 && kh >= 14) {
-                String badge = String.valueOf(info.bindings().size());
-                graphics.text(this.font, badge, kx + kw - this.font.width(badge) - 2, ky + 1, 0xFFFFFFFF, false);
-            }
+            if (statsMode) {
+                long presses = this.statsSnapshot.getCount(cap.key());
+                String countText = KeyUsageStats.formatCompact(presses);
+                if (kh >= 21 && this.font.width(countText) <= kw - 2) {
+                    graphics.centeredText(this.font, label, kx + kw / 2, ky + 2, COLOR_TEXT);
+                    graphics.centeredText(this.font, countText, kx + kw / 2, ky + kh - this.font.lineHeight - 1,
+                            presses > 0 ? 0xFFFFFFFF : COLOR_MUTED);
+                } else {
+                    int textY = ky + (kh - this.font.lineHeight) / 2 + 1;
+                    graphics.centeredText(this.font, label, kx + kw / 2, textY, COLOR_TEXT);
+                    if (presses > 0 && kw >= 16 && kh >= 12) {
+                        graphics.text(this.font, countText, kx + kw - this.font.width(countText) - 1, ky + 1,
+                                0xFFFFFFFF, false);
+                    }
+                }
+            } else {
+                KeyConflictAnalyzer.KeyInfo info = this.snapshot.getInfo(cap.key());
+                int textY = ky + (kh - this.font.lineHeight) / 2 + 1;
+                graphics.centeredText(this.font, label, kx + kw / 2, textY, COLOR_TEXT);
 
-            // Tiny corner dot for protected vanilla keys
-            if (KeyConflictAnalyzer.isProtectedKey(cap.key()) && kw >= 14 && kh >= 14) {
-                graphics.fill(kx + 2, ky + 2, kx + 4, ky + 4, PROTECTED_BADGE);
+                // Count badge for multi-bound keys
+                if (info.bindings().size() > 1 && kw >= 16 && kh >= 14) {
+                    String badge = String.valueOf(info.bindings().size());
+                    graphics.text(this.font, badge, kx + kw - this.font.width(badge) - 2, ky + 1, 0xFFFFFFFF, false);
+                }
+
+                // Tiny corner dot for protected vanilla keys
+                if (KeyConflictAnalyzer.isProtectedKey(cap.key()) && kw >= 14 && kh >= 14) {
+                    graphics.fill(kx + 2, ky + 2, kx + 4, ky + 4, PROTECTED_BADGE);
+                }
             }
         }
 
@@ -290,6 +398,22 @@ public class KeyboardHeatmapScreen extends Screen {
     }
 
     private void drawSummaryRow(GuiGraphicsExtractor graphics, int y) {
+        if (this.viewMode == ViewMode.STATISTICS) {
+            long total = this.statsSnapshot.totalPresses();
+            Component summary = Component.empty()
+                    .append(Component.literal("■ ").withColor(FREE_BORDER))
+                    .append(Component.literal("Most Used").withColor(COLOR_TEXT))
+                    .append(Component.literal("  ■ ").withColor(CONTEXT_BORDER))
+                    .append(Component.literal("Medium").withColor(COLOR_TEXT))
+                    .append(Component.literal("  ■ ").withColor(CONFLICT_BORDER))
+                    .append(Component.literal("Rare").withColor(COLOR_TEXT))
+                    .append(Component.literal("  ■ ").withColor(NEVER_BORDER))
+                    .append(Component.literal("0").withColor(COLOR_TEXT))
+                    .append(Component.literal("  · " + KeyUsageStats.formatCompact(total) + " total").withColor(COLOR_MUTED));
+            graphics.centeredText(this.font, summary, this.width / 2, y, COLOR_TEXT);
+            return;
+        }
+
         int conflicts = this.snapshot.conflictKeyCount();
         int contextSep = this.snapshot.contextSeparatedKeyCount();
         int single = this.snapshot.singleBoundKeyCount();
@@ -339,23 +463,47 @@ public class KeyboardHeatmapScreen extends Screen {
         }
 
         KeyConflictAnalyzer.KeyInfo info = this.snapshot.getInfo(this.selectedKey);
-        String statusLabel = switch (info.status()) {
-            case FREE -> "FREE";
-            case SINGLE -> "BOUND (1)";
-            case CONTEXT_SEPARATED -> "CONTEXT-SAFE (" + info.bindings().size() + ")";
-            case CONFLICT -> "CONFLICT (" + info.bindings().size() + ")";
-        };
+        int listTop;
+        if (this.viewMode == ViewMode.STATISTICS) {
+            long presses = this.statsSnapshot.getCount(this.selectedKey);
+            double share = this.statsSnapshot.getSharePercent(this.selectedKey);
+            KeyUsageStats.FrequencyTier tier = this.statsSnapshot.getTier(this.selectedKey);
+            Component statsHeader = Component.literal("Key: ")
+                    .withColor(COLOR_MUTED)
+                    .append(this.selectedKey.getDisplayName().copy().withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD))
+                    .append(Component.literal("  —  " + presses + " presses ("
+                            + String.format(Locale.ROOT, "%.1f%%", share) + ") · " + tier.getDisplayName())
+                            .withColor(tierBorder(tier)));
+            graphics.text(this.font, statsHeader, innerX, headerY, COLOR_TEXT, false);
 
-        Component header = Component.literal("Key: ")
-                .withColor(COLOR_MUTED)
-                .append(this.selectedKey.getDisplayName().copy().withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD))
-                .append(Component.literal("  —  " + statusLabel).withColor(statusBorder(info.status())));
-        if (KeyConflictAnalyzer.isProtectedKey(this.selectedKey)) {
-            header = header.copy().append(Component.literal("  [Protected]").withColor(PROTECTED_BADGE));
+            // Relative usage bar compared against the most pressed key
+            int barY = headerY + 11;
+            int barH = 4;
+            graphics.fill(innerX, barY, innerX + innerW, barY + barH, 0xFF1E242E);
+            if (presses > 0 && this.statsSnapshot.maxCount() > 0) {
+                int filled = Math.max(2, (int) Math.round((presses * (double) innerW) / this.statsSnapshot.maxCount()));
+                graphics.fill(innerX, barY, innerX + filled, barY + barH, tierBorder(tier));
+            }
+            listTop = barY + 8;
+        } else {
+            String statusLabel = switch (info.status()) {
+                case FREE -> "FREE";
+                case SINGLE -> "BOUND (1)";
+                case CONTEXT_SEPARATED -> "CONTEXT-SAFE (" + info.bindings().size() + ")";
+                case CONFLICT -> "CONFLICT (" + info.bindings().size() + ")";
+            };
+
+            Component header = Component.literal("Key: ")
+                    .withColor(COLOR_MUTED)
+                    .append(this.selectedKey.getDisplayName().copy().withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD))
+                    .append(Component.literal("  —  " + statusLabel).withColor(statusBorder(info.status())));
+            if (KeyConflictAnalyzer.isProtectedKey(this.selectedKey)) {
+                header = header.copy().append(Component.literal("  [Protected]").withColor(PROTECTED_BADGE));
+            }
+            graphics.text(this.font, header, innerX, headerY, COLOR_TEXT, false);
+            listTop = headerY + 14;
         }
-        graphics.text(this.font, header, innerX, headerY, COLOR_TEXT, false);
 
-        int listTop = headerY + 14;
         int listBottom = this.inspectorY + this.inspectorHeight - 4;
         int visibleHeight = Math.max(0, listBottom - listTop);
 
@@ -435,6 +583,14 @@ public class KeyboardHeatmapScreen extends Screen {
         KeyConflictAnalyzer.KeyInfo info = this.snapshot.getInfo(key);
         List<Component> lines = new ArrayList<>();
         lines.add(key.getDisplayName().copy().withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
+        if (this.viewMode == ViewMode.STATISTICS) {
+            long presses = this.statsSnapshot.getCount(key);
+            double share = this.statsSnapshot.getSharePercent(key);
+            KeyUsageStats.FrequencyTier tier = this.statsSnapshot.getTier(key);
+            lines.add(Component.literal(presses + " presses (" + String.format(Locale.ROOT, "%.1f%%", share) + ")")
+                    .withColor(tierBorder(tier)));
+            lines.add(Component.literal("Frequency: " + tier.getDisplayName()).withColor(COLOR_MUTED));
+        }
         if (info.bindings().isEmpty()) {
             lines.add(Component.literal("Free / Unbound").withColor(FREE_BORDER));
         } else {
@@ -444,7 +600,7 @@ public class KeyboardHeatmapScreen extends Screen {
                 String badge = KeyConflictAnalyzer.formatContextBadge(m, this.options);
                 lines.add(Component.literal("• [" + KeyConflictAnalyzer.getModDisplayName(m) + "] "
                         + KeyConflictAnalyzer.getActionDisplayName(m) + " (" + badge + ")")
-                        .withColor(statusBorder(info.status())));
+                        .withColor(this.viewMode == ViewMode.STATISTICS ? COLOR_TEXT : statusBorder(info.status())));
             }
             if (info.bindings().size() > limit) {
                 lines.add(Component.literal("...and " + (info.bindings().size() - limit) + " more (click to inspect)")
@@ -534,6 +690,24 @@ public class KeyboardHeatmapScreen extends Screen {
         if (this.minecraft != null) {
             this.minecraft.gui.setScreen(this.lastScreen);
         }
+    }
+
+    private static int tierBg(KeyUsageStats.FrequencyTier tier) {
+        return switch (tier) {
+            case NEVER -> NEVER_BG;
+            case RARE -> CONFLICT_BG;
+            case MEDIUM -> CONTEXT_BG;
+            case FREQUENT -> FREE_BG;
+        };
+    }
+
+    private static int tierBorder(KeyUsageStats.FrequencyTier tier) {
+        return switch (tier) {
+            case NEVER -> NEVER_BORDER;
+            case RARE -> CONFLICT_BORDER;
+            case MEDIUM -> CONTEXT_BORDER;
+            case FREQUENT -> FREE_BORDER;
+        };
     }
 
     private static int statusBg(KeyConflictAnalyzer.KeyStatus status) {
