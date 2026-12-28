@@ -3,7 +3,7 @@
 ## 1. Overview
 * **Concept:** A lightweight, 100% client-side Quality-of-Life (QoL) mod that adds a visual, color-coded keyboard heatmap directly inside Minecraft's Controls screen, along with a safe "Smart Auto-Resolve" tool for conflicting mod keybinds.
 * **Target Audience:** Both vanilla+ and heavy modded players (especially those with 20+ mods colliding on `R`, `C`, `M`, `G`, `B`).
-* **Platform & Loaders:** Client-side only. Fabric (primary), optional NeoForge later via Architectury/multi-loader.
+* **Platform & Loaders:** Client-side only. Multiloader (`common` + `fabric` + `neoforge`, with zero-extra-dependency Quilt compatibility via `fabric.mod.json`) targeting Minecraft `26.3` (Java `25`, Official Mojang names / unobfuscated).
 
 ## 2. The Problem It Solves
 Players often install dozens of mods that bind to the same keys. Existing tools (like *Controlling*) help search and filter conflicts, **but still force the player to manually guess which keys are free** and resolve them one by one.
@@ -26,13 +26,13 @@ Players often install dozens of mods that bind to the same keys. Existing tools 
 ## 4. Technical Architecture
 * **Pure Client-Side:** Zero server installation required; zero packets sent; safe on strict vanilla SMPs.
 * **Minecraft Hooks:**
-  * Read bindings directly from `MinecraftClient.getInstance().options.allKeys`.
-  * Hook `KeyBindsScreen` via Fabric Screen Events (or a minimal Mixin in `init()`) to inject the Heatmap button.
-  * Persist changes via `options.save()`.
-* **UI Rendering:** Custom `Screen` subclass using `DrawContext` for crisp rounded rectangles, hover tooltips, and responsive scaling across desktop resolutions and smaller screens (like Android launchers).
+  * Read bindings directly from `Minecraft.getInstance().options.keyMappings`.
+  * Hook `KeyBindsScreen.addFooter()` via a shared Mixin in `common` to inject the Heatmap button.
+  * Persist changes via `options.save()` and `KeyMapping.resetMapping()`.
+* **UI Rendering:** Custom `Screen` subclass using `GuiGraphicsExtractor` (`extractRenderState`) for crisp rounded rectangles, hover tooltips, and responsive scaling across desktop resolutions and smaller screens (like Android launchers).
 * **Data Structure:**
   ```text
-  Map<InputConstants.Key, List<KeyBinding>> keyUsageMap
+  Map<InputConstants.Key, List<KeyMapping>> keyUsageMap
   ```
   Rebuild the map whenever the screen opens or a keybind changes.
 
@@ -41,8 +41,8 @@ Players often install dozens of mods that bind to the same keys. Existing tools 
 * Do not attempt to handle mouse-macro remapping or controller bindings in v1.
 
 ## 6. Suggested Build Order for Antigravity
-1. Scaffold a client-only Fabric project (Gradle + Fabric API).
-2. Implement `KeyConflictAnalyzer` to group `options.allKeys` by key code and detect conflicts.
+1. Scaffold a client-only multiloader project (`common`, `fabric`/Quilt, `neoforge`) for Minecraft `26.3`.
+2. Implement `KeyConflictAnalyzer` to group `options.keyMappings` by key code and detect conflicts.
 3. Build `KeyboardHeatmapScreen` with a simple QWERTY layout map and color rendering.
 4. Add the hover/click inspector list showing conflicting mods.
 5. Add `KeybindBackupManager` (copies `options.txt`) + `SmartAutoResolver` with a preview confirmation screen.
