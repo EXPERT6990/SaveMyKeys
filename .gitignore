@@ -18,6 +18,7 @@ build/
 run/
 runs/
 crash-reports/
+Crash/
 logs/
 options.txt
 options.txt.bak

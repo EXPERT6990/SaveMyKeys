@@ -113,8 +113,6 @@ public class AutoResolvePreviewScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        this.extractBackground(graphics, mouseX, mouseY, partialTick);
-
         graphics.centeredText(this.font, this.title, this.width / 2, 12, COLOR_TEXT);
         graphics.centeredText(this.font,
                 Component.translatable("savemykeys.screen.preview.subtitle"),

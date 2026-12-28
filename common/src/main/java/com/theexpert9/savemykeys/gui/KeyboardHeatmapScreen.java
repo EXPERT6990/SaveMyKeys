@@ -217,8 +217,6 @@ public class KeyboardHeatmapScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-        this.extractBackground(graphics, mouseX, mouseY, partialTick);
-
         // Header
         graphics.centeredText(this.font, this.title, this.width / 2, 7, COLOR_TEXT);
         drawSummaryRow(graphics, 19);
