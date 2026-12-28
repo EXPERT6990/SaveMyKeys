@@ -9,7 +9,7 @@ version = "${version}"
 displayName = "${mod_name}"
 authors = "${mod_author}"
 displayURL = "${homepage_url}"
-description = '''${description}'''
+description = '''${mod_description}'''
 
 [[mixins]]
 config = "${mod_id}.mixins.json"

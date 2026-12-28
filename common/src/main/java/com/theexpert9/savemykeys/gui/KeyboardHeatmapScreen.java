@@ -392,7 +392,7 @@ public class KeyboardHeatmapScreen extends Screen {
                 int btnH = ROW_HEIGHT - 6;
 
                 int maxLabelW = Math.max(40, rebindX - innerX - 8);
-                String textLine = "[" + modName + "] " + action + "  · " + category;
+                String textLine = "[" + modName + "] " + action + "  [" + KeyConflictAnalyzer.formatContextBadge(mapping, this.options) + "] · " + category;
                 if (this.font.width(textLine) > maxLabelW) {
                     textLine = this.font.plainSubstrByWidth(textLine, maxLabelW - 6) + "...";
                 }
@@ -441,8 +441,10 @@ public class KeyboardHeatmapScreen extends Screen {
             int limit = Math.min(info.bindings().size(), 6);
             for (int i = 0; i < limit; i++) {
                 KeyMapping m = info.bindings().get(i);
+                String badge = KeyConflictAnalyzer.formatContextBadge(m, this.options);
                 lines.add(Component.literal("• [" + KeyConflictAnalyzer.getModDisplayName(m) + "] "
-                        + KeyConflictAnalyzer.getActionDisplayName(m)).withColor(statusBorder(info.status())));
+                        + KeyConflictAnalyzer.getActionDisplayName(m) + " (" + badge + ")")
+                        .withColor(statusBorder(info.status())));
             }
             if (info.bindings().size() > limit) {
                 lines.add(Component.literal("...and " + (info.bindings().size() - limit) + " more (click to inspect)")

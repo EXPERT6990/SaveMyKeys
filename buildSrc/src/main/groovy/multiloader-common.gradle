@@ -65,7 +65,7 @@ processResources {
             mod_author                   : mod_author,
             mod_id                       : mod_id,
             license                      : license,
-            description                  : description,
+            mod_description              : mod_description,
             java_version                 : java_version,
             homepage_url                 : homepage_url,
             sources_url                  : sources_url,

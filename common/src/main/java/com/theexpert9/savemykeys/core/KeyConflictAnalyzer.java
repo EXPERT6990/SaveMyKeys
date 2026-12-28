@@ -9,10 +9,10 @@ import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -29,11 +29,31 @@ public final class KeyConflictAnalyzer {
     }
 
     public enum KeyContext {
+        UNIVERSAL,
         WORLD,
+        GUI,
         INVENTORY,
         CREATIVE,
         SPECTATOR,
         DEBUG
+    }
+
+    public record ContextSignature(KeyContext context, String modifier) {
+        public boolean overlaps(ContextSignature other) {
+            // Different required modifier chords (e.g., F3+, Ctrl+, Shift+, Alt+) never conflict directly.
+            if (!this.modifier.equalsIgnoreCase(other.modifier)) {
+                return false;
+            }
+            if (this.context == KeyContext.UNIVERSAL || other.context == KeyContext.UNIVERSAL) {
+                return true;
+            }
+            if (this.context == other.context) {
+                return true;
+            }
+            // GUI and INVENTORY are both screen contexts and may overlap.
+            return (this.context == KeyContext.GUI && other.context == KeyContext.INVENTORY)
+                    || (this.context == KeyContext.INVENTORY && other.context == KeyContext.GUI);
+        }
     }
 
     public record KeyInfo(InputConstants.Key key, List<KeyMapping> bindings, KeyStatus status) {
@@ -123,7 +143,7 @@ public final class KeyConflictAnalyzer {
         for (Map.Entry<InputConstants.Key, List<KeyMapping>> entry : grouped.entrySet()) {
             InputConstants.Key key = entry.getKey();
             List<KeyMapping> bindings = Collections.unmodifiableList(entry.getValue());
-            KeyStatus status = classify(bindings);
+            KeyStatus status = classify(bindings, options);
             infoMap.put(key, new KeyInfo(key, bindings, status));
 
             switch (status) {
@@ -144,35 +164,79 @@ public final class KeyConflictAnalyzer {
         );
     }
 
-    private static KeyStatus classify(List<KeyMapping> bindings) {
+    private static KeyStatus classify(List<KeyMapping> bindings, Options options) {
         if (bindings.isEmpty()) {
             return KeyStatus.FREE;
         }
         if (bindings.size() == 1) {
             return KeyStatus.SINGLE;
         }
-        if (areContextSeparated(bindings)) {
+        if (areContextSeparated(bindings, options)) {
             return KeyStatus.CONTEXT_SEPARATED;
         }
         return KeyStatus.CONFLICT;
     }
 
     /**
-     * Returns {@code true} when every binding on a key belongs to a distinct non-overlapping context
-     * (e.g., inventory-only vs. spectator-only vs. F3 debug chords).
+     * Returns {@code true} when no pair of bindings sharing a key can trigger simultaneously
+     * (separated by modifier chord such as {@code F3+}/{@code Ctrl+} or by non-overlapping context
+     * such as {@code WORLD} vs. {@code GUI}/{@code INVENTORY}/{@code SPECTATOR}/{@code CREATIVE}).
      */
-    private static boolean areContextSeparated(List<KeyMapping> bindings) {
-        EnumSet<KeyContext> seen = EnumSet.noneOf(KeyContext.class);
+    private static boolean areContextSeparated(List<KeyMapping> bindings, Options options) {
+        List<ContextSignature> signatures = new ArrayList<>(bindings.size());
         for (KeyMapping mapping : bindings) {
-            KeyContext context = detectContext(mapping);
-            if (!seen.add(context)) {
-                return false;
+            signatures.add(getSignature(mapping, options));
+        }
+        for (int i = 0; i < signatures.size(); i++) {
+            for (int j = i + 1; j < signatures.size(); j++) {
+                if (signatures.get(i).overlaps(signatures.get(j))) {
+                    return false;
+                }
             }
         }
         return true;
     }
 
+    public static ContextSignature getSignature(KeyMapping mapping, Options options) {
+        return new ContextSignature(detectContext(mapping), detectModifier(mapping, options));
+    }
+
+    public static String detectModifier(KeyMapping mapping, Options options) {
+        String platformMod = Services.PLATFORM.getKeyModifierName(mapping);
+        if (platformMod != null && !platformMod.isBlank() && !"NONE".equalsIgnoreCase(platformMod)) {
+            return platformMod.toUpperCase(Locale.ROOT);
+        }
+        if (isDebugChord(mapping, options)) {
+            return "F3";
+        }
+        return "NONE";
+    }
+
+    public static boolean isDebugChord(KeyMapping mapping, Options options) {
+        if (mapping == options.keyDebugModifier) {
+            return false;
+        }
+        if (KeyMapping.Category.DEBUG.equals(mapping.getCategory())) {
+            return true;
+        }
+        return mapping.getName().toLowerCase(Locale.ROOT).startsWith("key.debug.");
+    }
+
     public static KeyContext detectContext(KeyMapping mapping) {
+        String platformCtx = Services.PLATFORM.getKeyConflictContext(mapping);
+        if (platformCtx != null) {
+            String upper = platformCtx.toUpperCase(Locale.ROOT);
+            if (upper.equals("GUI")) {
+                return KeyContext.GUI;
+            }
+            if (upper.equals("IN_GAME")) {
+                return KeyContext.WORLD;
+            }
+            if (upper.equals("UNIVERSAL")) {
+                return KeyContext.UNIVERSAL;
+            }
+        }
+
         KeyMapping.Category category = mapping.getCategory();
         if (KeyMapping.Category.INVENTORY.equals(category)) {
             return KeyContext.INVENTORY;
@@ -187,10 +251,15 @@ public final class KeyConflictAnalyzer {
             return KeyContext.DEBUG;
         }
 
-        String name = mapping.getName().toLowerCase();
-        String categoryPath = category.id().getPath().toLowerCase();
-        if (categoryPath.contains("inventory") || categoryPath.contains("gui") || name.contains("inventory")) {
+        String name = mapping.getName().toLowerCase(Locale.ROOT);
+        String categoryPath = category.id().getPath().toLowerCase(Locale.ROOT);
+        if (categoryPath.contains("inventory") || name.contains("inventory")) {
             return KeyContext.INVENTORY;
+        }
+        if (categoryPath.contains("gui") || categoryPath.contains("screen")
+                || categoryPath.contains("menu") || categoryPath.contains("container")
+                || categoryPath.contains("recipe") || name.contains(".gui.") || name.contains(".screen.")) {
+            return KeyContext.GUI;
         }
         if (categoryPath.contains("creative")) {
             return KeyContext.CREATIVE;
@@ -202,6 +271,30 @@ public final class KeyConflictAnalyzer {
             return KeyContext.DEBUG;
         }
         return KeyContext.WORLD;
+    }
+
+    public static String formatContextBadge(KeyMapping mapping, Options options) {
+        ContextSignature sig = getSignature(mapping, options);
+        StringBuilder badge = new StringBuilder();
+        if (!"NONE".equals(sig.modifier())) {
+            badge.append(switch (sig.modifier()) {
+                case "CONTROL" -> "Ctrl+";
+                case "SHIFT" -> "Shift+";
+                case "ALT" -> "Alt+";
+                case "F3" -> "F3+";
+                default -> sig.modifier() + "+";
+            });
+        }
+        badge.append(switch (sig.context()) {
+            case UNIVERSAL -> "Any";
+            case WORLD -> "World";
+            case GUI -> "UI";
+            case INVENTORY -> "Inv";
+            case CREATIVE -> "Creative";
+            case SPECTATOR -> "Spec";
+            case DEBUG -> "Debug";
+        });
+        return badge.toString();
     }
 
     public static boolean isProtectedKey(InputConstants.Key key) {
