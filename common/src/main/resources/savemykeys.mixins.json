@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.theexpert9.savemykeys.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "KeyBindsScreenMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
