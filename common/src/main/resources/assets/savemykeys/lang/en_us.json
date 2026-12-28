@@ -1,4 +1,12 @@
 {
   "savemykeys.button.heatmap": "Heatmap",
-  "savemykeys.screen.heatmap.title": "Keybind Heatmap"
+  "savemykeys.button.heatmap_conflicts": "Heatmap (%s)",
+  "savemykeys.button.auto_resolve": "Auto-Resolve",
+  "savemykeys.button.undo": "Undo Last",
+  "savemykeys.button.restore": "Restore Backup",
+  "savemykeys.screen.heatmap.title": "SaveMyKeys — Keybind Heatmap",
+  "savemykeys.screen.preview.title": "Smart Auto-Resolve Preview",
+  "savemykeys.screen.preview.subtitle": "Click any row to toggle. Core vanilla keys are never modified.",
+  "savemykeys.inspector.empty": "Click any key on the keyboard to inspect its bindings.",
+  "savemykeys.inspector.unbound_key": "No actions are currently bound to this key."
 }

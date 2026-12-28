@@ -1,6 +1,8 @@
 package com.theexpert9.savemykeys.mixin;
 
-import com.theexpert9.savemykeys.Constants;
+import com.theexpert9.savemykeys.core.KeyConflictAnalyzer;
+import com.theexpert9.savemykeys.gui.KeyboardHeatmapScreen;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Options;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.layouts.LayoutElement;
@@ -30,9 +32,19 @@ public abstract class KeyBindsScreenMixin extends OptionsSubScreen {
     )
     private LayoutElement savemykeys$addHeatmapButton(LayoutElement element) {
         if (element instanceof LinearLayout footerRow) {
+            int conflicts = KeyConflictAnalyzer.analyze(this.options).conflictKeyCount();
+            Component label = conflicts > 0
+                    ? Component.translatable("savemykeys.button.heatmap_conflicts", conflicts)
+                    .withStyle(ChatFormatting.RED)
+                    : Component.translatable("savemykeys.button.heatmap");
+
             Button heatmapButton = Button.builder(
-                    Component.translatable("savemykeys.button.heatmap"),
-                    button -> Constants.LOG.info("SaveMyKeys Heatmap button clicked (UI screen scheduled for next step).")
+                    label,
+                    button -> {
+                        if (this.minecraft != null) {
+                            this.minecraft.gui.setScreen(new KeyboardHeatmapScreen(this, this.options));
+                        }
+                    }
             ).width(96).build();
             footerRow.addChild(heatmapButton);
         }
